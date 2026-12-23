@@ -38,7 +38,7 @@ APScheduler (api container, America/New_York)
                             1  orphan close — any non-core position without a plan item (cancel → settle → sell)
                             2  gap-down protection
                             3  SPY core → residual target (scale × 95% − overlay − planned slots)
-                            4  stop-out cooldown scan (broker stop fills → 72 h cooldown)
+                            4  stop-out cooldown scan (broker stop fills → 72 h cooldown + the trade-log row)
                             5  NEW items → risk_manager (8 gates) → one near-market bracket → GTC stop on fill
                             6  HOLD items → stop coverage; +target / holding-limit exits (cancel → settle → sell)
                                           │

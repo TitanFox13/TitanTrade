@@ -121,6 +121,19 @@ class TestStopOutCooldownScan:
         assert record_stop_out_cooldowns(fake_config) == 0        # same fill → no re-stamp
 
     @patch("titantrade.entries.fetch_with_retry")
+    def test_stop_fill_is_one_sell_row_in_the_trade_log(self, mock_fetch, fake_config, tmp_state_dir):
+        order = self._closed(id="o1", filled_qty="12")
+        mock_fetch.return_value = _resp([order])
+        record_stop_out_cooldowns(fake_config)
+        (tmp_state_dir / "abort_cooldown.json").unlink()          # a reset cooldown file must not write a second row
+        assert record_stop_out_cooldowns(fake_config) == 1
+        rows = json.loads((tmp_state_dir / "trade_log.json").read_text())["trades"]
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row["ticker"], row["action"], row["trigger"], row["shares"], row["price"]) == ("DVN", "SELL", "stop", 12.0, 43.42)
+        assert datetime.fromisoformat(row["timestamp"]) == datetime.fromisoformat(order["filled_at"])   # the fill's time, not the scan's
+
+    @patch("titantrade.entries.fetch_with_retry")
     def test_handles_z_timestamps_and_ignores_non_stop_fills(self, mock_fetch, fake_config, tmp_state_dir):
         from titantrade.cooldown import _is_in_cooldown
         z = (datetime.now(timezone.utc) - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"

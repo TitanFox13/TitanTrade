@@ -126,6 +126,7 @@ A stock that failed to fetch carries `"error"` and empty inputs; the plan treats
 | `entry` (records before Decision 064 may carry `bracket_resubmission`) | entries (BUY); `price` is the bracket limit (live × 1.003), `fill_price` the average fill when the entry filled inside the poll window, else `null` (069) |
 | `target`, `holding_limit` | executor via the settled close (SELL) |
 | `orphan_close`, `gap_down_protection` | protection (SELL) |
+| `stop` | entries' stop-out scan (SELL): a protective stop filled at the broker — `timestamp` is the fill's time, `price` the average fill, `shares` the filled quantity, `order_id` the broker's order, one row per order (Decision 115) |
 | `core_rebalance` | core_allocation (BUY / SELL of SPY) |
 
 Records written before Decision 063 carry `stop_loss_price` / `take_profit_price`; readers (`trade_state.position_entry_stop`, `mechanical._hold_item`) accept both spellings. Past 500 records the oldest are moved to `state/archive/trade_log.<timestamp>.json`.

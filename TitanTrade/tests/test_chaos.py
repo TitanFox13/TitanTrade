@@ -20,7 +20,7 @@ import pytest
 from titantrade.retry import HTTPError
 
 CORE = {"SPY", "SPMO"}
-PRESCRIBED = {"entry", "target", "holding_limit", "orphan_close", "gap_down_protection", "core_rebalance"}
+PRESCRIBED = {"entry", "target", "holding_limit", "orphan_close", "gap_down_protection", "core_rebalance", "stop"}
 PEAK = 100_000.0
 
 

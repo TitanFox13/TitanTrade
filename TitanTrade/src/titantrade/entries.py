@@ -22,7 +22,7 @@ from titantrade.broker import (
 from titantrade.market_data import get_latest_price
 from titantrade.trade_state import (
     _append_trade, _append_near_miss, _trade_record, _build_trade_context,
-    _build_near_miss_record,
+    _build_near_miss_record, _load,
 )
 from titantrade.pricing import bracket_levels_invalid, earnings_blocked, entry_levels, stop_too_tight
 from titantrade.cooldown import (
@@ -185,8 +185,13 @@ def record_stop_out_cooldowns(cfg: Config) -> int:
     (see ``_record_stop_out_cooldown``). The 500-order page covers weeks of
     this system's volume; a fill older than the window is ignored anyway.
 
-    Returns the number of new cooldown records written. Never raises — a
-    failed scan just means this run behaves like the pre-ADR-056 executor.
+    The same fill is the position's exit, and nothing of ours placed it, so
+    this scan is also the only place that can write its SELL row (trigger
+    ``stop``, the fill's own time and price) to the trade log — once per
+    broker order id, whatever the cooldown file holds (Decision 115).
+
+    Returns the number of new cooldown records written. A failed scan just
+    means this run behaves like the pre-ADR-056 executor.
     """
     url = f"{cfg.alpaca.base_url}/v2/orders"
     # No `after` param: it filters on SUBMITTED time, and a GTC stop is often
@@ -201,6 +206,7 @@ def record_stop_out_cooldowns(cfg: Config) -> int:
 
     now = datetime.now(timezone.utc)
     recorded = 0
+    logged = {t.get("order_id") for t in _load("trade_log.json").get("trades", [])}
     for o in orders:
         if o.get("side") != "sell" or o.get("type") not in ("stop", "stop_limit"):
             continue
@@ -229,6 +235,15 @@ def record_stop_out_cooldowns(cfg: Config) -> int:
                 f"(override policy applies)"
             )
             recorded += 1
+        # After the cooldown: the archive row must never stand between a stop-out and its re-entry pause.
+        if o.get("id") and o["id"] not in logged:
+            reason = f"protective stop filled at the broker @ ${price}"
+            _append_trade(_trade_record(
+                ticker, "SELL", float(o.get("filled_qty") or o.get("qty") or 0), exit_price or 0.0,
+                "stop", reason, timestamp=filled_dt.isoformat(), order_id=o["id"],
+            ))
+            logged.add(o["id"])
+            log_decision(log, "executor", ticker, "SELL (stop)", reason)
     return recorded
 
 
