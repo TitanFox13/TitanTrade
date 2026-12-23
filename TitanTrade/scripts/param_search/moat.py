@@ -62,6 +62,27 @@ The verdict, written first:
   - anything else: closed — no sleeve, the knowledge kept (who the leaders were, what the seat was worth).
 Nothing live changes either way.
 
+Amendment, written after the first run and committed before the second (2026-12-23). The first run (commit 7ddb9f6)
+is void: its table of leaders showed the market value was not one. "Shares outstanding × close" on this data
+multiplies unadjusted share counts by split- and dividend-adjusted closes (Apple $142bn for $610bn in January 2017,
+Amazon $18bn for $360bn, GE $1,213bn for $275bn after its reverse split), takes one class of a multi-class company
+(Visa, Berkshire) or finds no count at all (Alphabet, Exxon), and passes a mis-scaled count straight through (Garmin
+at $7.6 trillion was "the biggest" in business equipment, Yum in shops). Fixed where every caller reads it —
+``qualpick.cap_matrix`` now takes the public float from the 10-K's cover (dollars, every share class, a stated
+date), rolls it to the rebalance date with the name's own price and takes the median of the last three filings
+(``fetch_sec_facts.py --floats``). A float leaves out the shares insiders hold, as the index's own weights do. The
+raw field has its own defects, taken out in ``qualpick.load_floats`` before any result was looked at: figures
+entered in the wrong unit, either way (a float over 300 times the year's revenue or assets, or under 1 % of the
+revenue, is rescaled or dropped — 127 of 9,057 figures), one filer under two tickers (Alphabet), and two sector
+leaders whose filings sit under a predecessor registrant (Exxon, Disney). Renamed and delisted tickers without an
+SEC file stay out, as the design above already says (Facebook before 2022 among them). One blind spot is left and
+is the January anchor's alone: at its first rebalance the latest floats are dated mid-2015, before the price data
+begins, so they are rolled from January 2016 and miss the second half of 2015; the July anchor has no such gap.
+Nothing else changes: the two stand-ins, the sectors, the anchors, the controls, M1 – M7 with their expected numbers
+and the verdict rule stand as written above. The first run's verdict line ("closed") is not a result and is not
+reported as one. The same defect reaches the value-weighted lines of Decision 076 and its addendum; they are re-run
+on the corrected values and recorded with this Decision.
+
 Run from TitanTrade/: uv run --with numpy python -I scripts/param_search/moat.py --fetch   (once: the SIC codes)
                       uv run --with numpy python -I scripts/param_search/moat.py
 """
@@ -82,7 +103,7 @@ import master  # noqa: E402
 import screens  # noqa: E402
 from fetch_sec_facts import UA, get  # noqa: E402
 from putwrite import cut, fmt, hdr, score  # noqa: E402
-from qualpick import FACTS, annual_records, cap_matrix  # noqa: E402
+from qualpick import FACTS, annual_records, cap_matrix, load_floats  # noqa: E402
 from qualpick2 import score_opa  # noqa: E402
 
 THROUGH, SPLIT, DRAWS = "2025-12-31", "2022-01-01", 200
@@ -136,15 +157,14 @@ def sector_of(sic, table):
 def main():
     mkt, member = screens.load_universe(); dates = mkt.dates; P = mkt.names; T, N = P.shape
     table = sectors12(); K = len(table); sicmap = json.load(open(SICF))
-    recs, shares = {}, {}
+    recs = {}
     for s in mkt.name_list:
         p = f"{FACTS}/{s}.json"
         if os.path.exists(p):
-            facts = json.load(open(p))["facts"]; recs[s] = annual_records(facts)
-            shares[s] = [{"val": float(r["val"]), "filed": r["filed"]} for r in facts.get("EntityCommonStockSharesOutstanding", []) if r.get("val") and r.get("filed")]
+            recs[s] = annual_records(json.load(open(p))["facts"])
     sec = np.array([sector_of(sicmap.get(s, 0), table) for s in mkt.name_list])
     rebs = {a: [i for i in screens.rebalance_dates(dates, "Y", a) if dates[i] >= "2017-01-01"] for a in (1, 7)}
-    caps = {a: cap_matrix(mkt, shares, rebs[a]) for a in (1, 7)}
+    floats = load_floats(recs); caps = {a: cap_matrix(mkt, floats, rebs[a]) for a in (1, 7)}
     elig = {a: {t: member[t] & ~np.isnan(P[t]) & ~np.isnan(P[t - 252]) & np.isfinite(caps[a][t]) & (caps[a][t] > 0) & (sec >= 0) for t in rebs[a]} for a in (1, 7)}
 
     def order(a, t, k):
@@ -194,6 +214,8 @@ def main():
     t0 = rebs[1][0]
     print(f"=== universe {N} names; a market value and a sector for {elig[1][t0].sum()} of {member[t0].sum()} members at {dates[t0]}, {elig[1][rebs[1][-1]].sum()} of {member[rebs[1][-1]].sum()} at {dates[rebs[1][-1]]}")
     print("    members per sector at the first rebalance: " + ", ".join(f"{table[k][0]} {len(order(1, t0, k))}" for k in range(K)))
+    for t in (t0, rebs[1][-1]):   # the check the first run lacked: are the largest three of each sector the companies one would name?
+        print(f"    the three largest per sector at {dates[t]}, $bn: " + "; ".join(f"{table[k][0]} " + ", ".join(f"{mkt.name_list[j]} {caps[1][t][j] / 1e9:,.0f}" for j in order(1, t, k)[:3]) for k in range(K)))
     print("\n=== the leaders, January (L1 the biggest / L2 the most profitable of the five largest where it differs)")
     prof = {a: profitable(a) for a in (1, 7)}
     for t in rebs[1]:

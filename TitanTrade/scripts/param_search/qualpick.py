@@ -34,6 +34,8 @@ Design, fixed before the first run:
     French market over the same window; placebo = 50 random N-name lists from the same eligible set, re-drawn at
     every rebalance;
   - value-weighted versions (shares outstanding × price) only as a reference, where shares are reported.
+    [Amended 2026-12-23, Decision 114: that product was not a market value on this data; ``cap_matrix`` now reads
+    the 10-K's public float. The value-weighted reference lines recorded under Decision 076 are superseded.]
 
 Pre-registered hypotheses (the expected numbers were written before the first run):
   S1  the construct exists in our data: the top 30 % by OP, equal-weight, beats the equal-weight universe by +1 … +3
@@ -152,27 +154,74 @@ def score_matrix(mkt, recs, rebs, definition):
     return M
 
 
-def cap_matrix(mkt, shares, rebs):
-    """Market cap (latest reported shares outstanding filed before the date × the close) at the rebalance rows; NaN elsewhere."""
-    T, N = mkt.names.shape; W = np.full((T, N), np.nan)
-    for t in rebs:
-        D = mkt.dates[t]
-        for j, s in enumerate(mkt.name_list):
-            rows = [r for r in shares.get(s, []) if r["filed"] < D]
-            if rows:
-                W[t, j] = max(rows, key=lambda r: r["filed"])["val"] * mkt.names[t, j]
+def load_floats(recs):
+    """{ticker: [(period end, dollars, filed)], by period end} — each 10-K's public float as first filed
+    (``fetch_sec_facts.py --floats``), with the two defects the raw field has taken out:
+      - a mis-scaled figure, either way (dollars entered as thousands or millions — Garmin, Host Hotels, M&T among
+        others, some two years running — or thousands, millions, billions entered as dollars — Mattel, Linde,
+        Corteva): a float more than 300 times the revenue or the total assets of the fiscal year it sits in (30 times
+        the assets where no revenue is reported), or under 1 % of the revenue (0.1 % of the assets where none), is
+        moved by a thousand, up to three times, and dropped if still implausible; ``recs`` are the filer's annual
+        records;
+      - one filer under two tickers (Alphabet's GOOG / GOOGL): the float is the whole company's, so the first ticker
+        keeps it and the other gets none."""
+    out, seen = {}, set()
+    for s, rows in sorted(json.load(open(f"{datasets.S}/external/sec_float.json")).items()):
+        key = json.dumps(rows, sort_keys=True)
+        if not rows or key in seen:
+            continue
+        seen.add(key); first = {}; years = recs.get(s) or {}
+        for r in sorted(rows, key=lambda r: r["filed"]):
+            v = float(r.get("val") or 0)
+            if v <= 0 or r["end"] in first:
+                continue
+            near = min(years, key=lambda e: abs((datetime.date.fromisoformat(e) - datetime.date.fromisoformat(r["end"])).days), default=None)
+            rev, assets = (years[near].get("rev"), years[near].get("assets")) if near else (None, None)
+            has_rev = bool(rev and rev > 0); has_assets = bool(assets and assets > 0)
+            big = lambda x: (has_rev and x / rev > 300) or (has_assets and x / assets > (300 if has_rev else 30))  # noqa: E731
+            small = lambda x: x / rev < 0.01 if has_rev else (has_assets and x / assets < 0.001)  # noqa: E731
+            for _ in range(3):
+                v = v / 1000 if big(v) else v * 1000 if small(v) else v
+            if not big(v) and not small(v):
+                first[r["end"]] = (r["end"], v, r["filed"])
+        out[s] = sorted(first.values())
+    return out
+
+
+def cap_matrix(mkt, floats, rebs):
+    """Market value at the rebalance rows; NaN elsewhere. The public float stated on a 10-K's cover (the market value of
+    the common equity held by non-affiliates: every share class, in dollars, on a stated date) rolled to the rebalance
+    date with the name's own price — from the name's first price where the float is older than the price data — and
+    the median over the last three 10-Ks filed before the date (none older than three years), so one mis-scaled
+    filing cannot make a giant. Shares outstanding × the close is not a market value on this data (Decision 114): the
+    closes are split- and dividend-adjusted and the share counts are not, a multi-class company reports one class,
+    some report none, and a mis-scaled count goes straight into the product."""
+    T, N = mkt.names.shape; W = np.full((T, N), np.nan); dates = np.array(mkt.dates)
+    for j, s in enumerate(mkt.name_list):
+        col = mkt.names[:, j]; have = np.nonzero(~np.isnan(col))[0]; rows = floats.get(s)
+        if not rows or not len(have):
+            continue
+        for t in rebs:
+            if np.isnan(col[t]):
+                continue
+            D = mkt.dates[t]; floor = (datetime.date.fromisoformat(D) - datetime.timedelta(days=3 * 365)).isoformat(); est = []
+            for end, val, filed in [r for r in rows if r[2] < D and r[0] >= floor][-3:]:
+                k = have[have >= max(np.searchsorted(dates, end, side="right") - 1, 0)]
+                if len(k) and k[0] <= t:
+                    est.append(val * col[t] / col[k[0]])
+            if est:
+                W[t, j] = float(np.median(est))
     return W
 
 
 def main():
     mkt, member = screens.load_universe(); dates = mkt.dates; T, N = mkt.names.shape
     man = json.load(open(f"{FACTS}/manifest.json"))
-    recs, shares = {}, {}
+    recs = {}
     for s in mkt.name_list:
         p = f"{FACTS}/{s}.json"
         if os.path.exists(p):
-            facts = json.load(open(p))["facts"]; recs[s] = annual_records(facts)
-            shares[s] = [{"val": float(r["val"]), "filed": r["filed"]} for r in facts.get("EntityCommonStockSharesOutstanding", []) if r.get("val") and r.get("filed")]
+            recs[s] = annual_records(json.load(open(p))["facts"])
     n_rec = sum(1 for s in recs if recs[s]); print(f"=== universe {N} names; SEC facts for {len(recs)} (mapped {len(man['mapped'])}, unmapped {len(man['unmapped'])}, failed {len(man['failed'])}); with annual records {n_rec}")
     rebs_by_anchor = {a: [i for i in screens.rebalance_dates(dates, "Y", a) if dates[i] >= "2017-01-01"] for a in GRID["anchor"]}
     mats = {(a, d): score_matrix(mkt, recs, rebs_by_anchor[a], d) for a in GRID["anchor"] for d in GRID["definition"]}
@@ -185,8 +234,8 @@ def main():
             if ends: kinds[r[max(ends)]["kind"]] += 1
         print(f"  at {D}: {kinds['OP']} names with the full operating-profitability formula, {kinds['OIE']} with operating income / equity, {kinds['ROE']} with net income / equity, {kinds['none']} unscorable")
 
-    caps = {a: cap_matrix(mkt, shares, rebs_by_anchor[a]) for a in GRID["anchor"]}
-    t0 = rebs_by_anchor[7][0]; print(f"  shares outstanding reported at {dates[t0]} for {np.sum(np.isfinite(caps[7][t0]) & member[t0])} of {member[t0].sum()} members (value-weighted lines are a reference)")
+    floats = load_floats(recs); caps = {a: cap_matrix(mkt, floats, rebs_by_anchor[a]) for a in GRID["anchor"]}
+    t0 = rebs_by_anchor[7][0]; print(f"  a market value at {dates[t0]} for {np.sum(np.isfinite(caps[7][t0]) & member[t0])} of {member[t0].sum()} members (value-weighted lines are a reference)")
 
     def run(M, n, a, vw=False):
         c, spyc, d, to = screens.simulate(mkt, member, None, n, "Y", 2017, a, score_matrix=M, weights=caps[a] if vw else None)

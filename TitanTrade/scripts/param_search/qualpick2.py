@@ -48,6 +48,11 @@ Drop rules, written first:
   - otherwise the weighted picks were the decade's leaders: the quality door closes on free data for good, the paid
     extension is not bought, and the knowledge (a buyback-shrunk denominator is a size ranking) is kept.
 
+[Amended 2026-12-23, Decision 114: the market values of this stage were shares outstanding × adjusted closes, which is
+not a market value on this data (splits, dividends, share classes, mis-scaled counts); ``qualpick.cap_matrix`` now
+reads the 10-K's public float. The design above is untouched; the numbers recorded under Decision 076's addendum are
+superseded by the re-run recorded under Decision 114.]
+
 Run from TitanTrade/: uv run --with numpy python -I scripts/param_search/qualpick2.py
 """
 import datetime
@@ -65,7 +70,7 @@ import screens  # noqa: E402
 from intl import rets  # noqa: E402
 from putwrite import cut, fmt, hdr, score  # noqa: E402
 from quality_etfs import ols  # noqa: E402
-from qualpick import FACTS, annual_records, cap_matrix, scores_for  # noqa: E402
+from qualpick import FACTS, annual_records, cap_matrix, load_floats, scores_for  # noqa: E402
 
 CAP = 0.05
 THROUGH, SPLIT = "2025-12-31", "2022-01-01"
@@ -114,14 +119,13 @@ def capped(w, cap=CAP):
 
 def main():
     mkt, member = screens.load_universe(); dates = mkt.dates; P = mkt.names; T, N = P.shape
-    recs, shares = {}, {}
+    recs = {}
     for s in mkt.name_list:
         p = f"{FACTS}/{s}.json"
         if os.path.exists(p):
-            facts = json.load(open(p))["facts"]; recs[s] = annual_records(facts)
-            shares[s] = [{"val": float(r["val"]), "filed": r["filed"]} for r in facts.get("EntityCommonStockSharesOutstanding", []) if r.get("val") and r.get("filed")]
+            recs[s] = annual_records(json.load(open(p))["facts"])
     rebs = {a: [i for i in screens.rebalance_dates(dates, "Y", a) if dates[i] >= "2017-01-01"] for a in (7, 1)}
-    caps = {a: cap_matrix(mkt, shares, rebs[a]) for a in (7, 1)}
+    floats = load_floats(recs); caps = {a: cap_matrix(mkt, floats, rebs[a]) for a in (7, 1)}
     S = {(a, "OP"): matrix(mkt, recs, rebs[a], lambda r: scores_for(r, "OP")) for a in (7, 1)}
     S.update({(a, "OPA"): matrix(mkt, recs, rebs[a], score_opa) for a in (7, 1)})
     elig = {a: {t: member[t] & ~np.isnan(P[t]) & ~np.isnan(P[t - 252]) for t in rebs[a]} for a in (7, 1)}
