@@ -84,6 +84,32 @@ positive in one half of the century and negative in the other, and the
 decade holds three episodes. The state tells you which kind of year to brace
 for; the design already holds a sleeve for each kind.
 
+### A Derived Number Is Not Data Until Someone Has Looked at It (Decision 114)
+"Market value" was shares outstanding times the close, one line of code, used
+for two months. The closes were adjusted for splits and dividends and the
+share counts were not; a multi-class company reported one class; a filing
+had a count a thousand times too large. Apple was worth a quarter of itself
+and Garmin was the largest technology company in America. Nothing failed:
+every number printed, every table looked like a table. It surfaced only
+because one test printed the *names* it had picked next to the result. A
+derived input gets checked against things you know before any result that
+depends on it is read, and a test should print what it chose, not only
+what it scored. The replacement — the dollar figure on the filing's own
+cover — had its own mis-entered values, in both directions; the same check
+found those too.
+
+### One Seat per Sector Is a Bet Against Whichever Sector Is Winning (Decision 114)
+The largest company in each of twelve sectors, held in equal parts, lagged
+the index in the decade that paid large companies most. The stock picks
+were not the reason: the twelve sectors themselves, held equally, lagged by
+three points a year, because the decade's return sat in one sector and a
+twelve-seat table gives it one seat. Against its own sector the leader was
+a coin flip, and no better than the second or third largest. Left alone
+for ten years the twelve equal bets became three: more than half the
+basket was Apple, Amazon and JPMorgan, and nine of the twelve "moats" were
+small positions that had not kept up. A moat describes the company; it
+says nothing about the price already paid for it.
+
 ### The Price Basis Is Part of the Strategy (Decision 113)
 The live system read prices without dividends added back; every backtest
 read them with. For months the two agreed on every switch reading, because
